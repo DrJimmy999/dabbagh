@@ -280,6 +280,7 @@ input[type="number"] { text-align: right; font-variant-numeric: tabular-nums; }
           <li>VAT applies to all sales and costs except salaries. Receivables and payables include VAT. VAT is paid in March, June, September and December. Each payment covers the quarter that ended the month before, so VAT from the payment month itself (December, for example) goes into the next quarter's payment.</li>
           <li>The cash flow forecast shows money in and out in the month it happens, laid out like the P&amp;L: customer receipts, payments for cost of sales and operating costs, VAT, interest and tax, then investing and financing. Amounts are excluding VAT, with VAT shown on its own lines. Recurring revenue and costs follow the receivable and payable days, so each recurring line is its share of the month's total cash.</li>
           <li>Prepayments are paid in cash in the month you choose, with no payable days, and the VAT is claimed in that month. Each payment is charged to the P&amp;L in equal parts over the months it covers. The difference sits in prepaid costs on the cash forecast.</li>
+          <li>The opening cash balance relates to the start of the month you choose. The cash forecast and the Summary tab start in that month. The model still runs from October 2026, so projects invoiced earlier, prepayments, VAT and debt that carry into the opening month still affect each month after it. The P&amp;L keeps every month.</li>
           <li>Carried forward debtors and creditors are invoices from before October 2026. Each one is collected or paid, including VAT, in the month you enter. They affect cash only, never the P&amp;L.</li>
           <li>Depreciation is straight-line over the asset life, starting the month after purchase, plus the existing depreciation figure.</li>
           <li>Corporate tax is charged on positive monthly profit before tax, with no carry-forward of losses, and paid after the tax lag.</li>
@@ -321,7 +322,7 @@ function defaultEmployees() {
   return e;
 }
 var DEFAULTS = {
-  currency: 'AED', horizonEnd: 2027, openCash: 1500000,
+  currency: 'AED', horizonEnd: 2027, openCash: 1500000, openMonth: 0,
   streams: [
     { name: 'Retainers', start: 150000, growth: 1, cogs: 25 },
     { name: 'Support and maintenance', start: 90000, growth: 0.5, cogs: 40 },
@@ -552,9 +553,12 @@ function compute(A) {
   var eq = idx.map(function (t) { return t === A.equityIdx ? A.equity : 0; });
   var fin = idx.map(function (t) { return eq[t] - repay[t]; });
   var net = idx.map(function (t) { return cfo[t] + inv[t] + fin[t]; });
+  // cash is anchored at the opening month: the balance entered is the cash at the start of that month.
+  // The model still runs from October 2026, so receivables, payables, VAT and debt carry forward into the opening month.
+  var a0 = Math.max(0, Math.min(N - 1, Math.round(A.openMonth) || 0));
   var openCash = [], closeCash = [], c = A.openCash;
-  idx.forEach(function (t) { openCash[t] = c; c += net[t]; closeCash[t] = c; });
-  return { N: N, labels: labels, rev: rev, revS: revS, projRev: projRev, revT: revT, cogsRec: cogsRec, subcT: subcT, cogsT: cogsT, gp: gp,
+  idx.forEach(function (t) { if (t < a0) { openCash[t] = closeCash[t] = 0; return; } openCash[t] = c; c += net[t]; closeCash[t] = c; });
+  return { N: N, a: a0, labels: labels, rev: rev, revS: revS, projRev: projRev, revT: revT, cogsRec: cogsRec, subcT: subcT, cogsT: cogsT, gp: gp,
     salT: salT, ox: ox, oxT: oxT, opT: opT, ebitda: ebitda, dep: dep, ebit: ebit, interest: interest, pbt: pbt, tax: tax, np: np,
     outVAT: outVAT, inVAT: inVAT, vatPaid: vatPaid, vatBal: vatBal, dVAT: dVAT, ar: ar, ap: ap, arProj: arProj, apSub: apSub,
     cashAR: cashAR, cashAP: cashAP, dTax: dTax, cfo: cfo, inv: inv, eq: eq, repay: repay, fin: fin, net: net,
@@ -583,6 +587,18 @@ function periods(N, mode, off) {
       s = i;
     }
   }
+  return out;
+}
+// cash reports and the summary start at the opening cash month
+function clipPeriods(P, a) {
+  if (!a) return P;
+  var out = [];
+  P.forEach(function (p) {
+    if (p.to < a) return;
+    var q = {}; for (var k in p) q[k] = p[k];
+    if (q.from < a) { q.from = a; q.sub = (q.to - q.from + 1) + ' mo'; }
+    out.push(q);
+  });
   return out;
 }
 // yearly totals appended at the far right, for monthly and quarterly views (the annual view already shows years)
@@ -779,10 +795,11 @@ function niceScale(min, max, count) {
     var s = Math.abs(n).toLocaleString('en-US');
     return n < 0 ? '(' + s + ')' : s;
   }
-  function renderTable(el, rows, mode, units, caption, off, yt) {
+  function renderTable(el, rows, mode, units, caption, off, yt, clip) {
     off = off || 0;
     var P = periods(M.N + off, mode, off);
     if (yt) P = withYearTotals(P, M.N + off, off, mode);
+    if (clip) P = clipPeriods(P, M.a);
     var h = '<table class="fin' + (units === 'u' ? ' wide' : '') + '"><caption class="sr">' + esc(caption) + '</caption><thead><tr><th class="lab" scope="col"></th>' +
       P.map(function (p) { return '<th scope="col"' + (p.act ? ' class="actc"' : p.tot ? ' class="yrc"' : '') + '>' + p.label + (p.sub ? '<small>' + p.sub + '</small>' : '') + '</th>'; }).join('') + '</tr></thead><tbody>';
     rows.forEach(function (r) {
@@ -799,10 +816,11 @@ function niceScale(min, max, count) {
     });
     el.innerHTML = h + '</tbody></table>';
   }
-  function tsv(rows, mode, units, off, yt) {
+  function tsv(rows, mode, units, off, yt, clip) {
     off = off || 0;
     var P = periods(M.N + off, mode, off);
     if (yt) P = withYearTotals(P, M.N + off, off, mode);
+    if (clip) P = clipPeriods(P, M.a);
     var lines = [[' '].concat(P.map(function (p) { return p.label + (p.sub ? ' (' + p.sub + ')' : ''); })).join('\t')];
     rows.forEach(function (r) {
       if (r.head) { lines.push(r.head); return; }
@@ -868,33 +886,35 @@ function niceScale(min, max, count) {
 
   /* ---------- summary ---------- */
   function renderSummary() {
-    var N = M.N, last = M.labels[N - 1], P = pre();
-    var rev = total(M.revT), gp = total(M.gp), eb = total(M.ebitda), np = total(M.np);
-    var mi = 0; M.closeCash.forEach(function (v, i) { if (v < M.closeCash[mi]) mi = i; });
-    var minC = M.closeCash[mi], neg0 = M.closeCash.findIndex(function (v) { return v < 0; });
-    var ebPos = M.ebitda.findIndex(function (v) { return v > 0; });
+    var a = M.a, N = M.N - a, last = M.labels[M.N - 1], P = pre();
+    var sl = function (x) { return x.slice(a); }, LB = sl(M.labels);
+    var rev = total(sl(M.revT)), gp = total(sl(M.gp)), eb = total(sl(M.ebitda)), np = total(sl(M.np));
+    var CC = sl(M.closeCash), EB = sl(M.ebitda);
+    var mi = 0; CC.forEach(function (v, i) { if (v < CC[mi]) mi = i; });
+    var minC = CC[mi], neg0 = CC.findIndex(function (v) { return v < 0; });
+    var ebPos = EB.findIndex(function (v) { return v > 0; });
     var msg = neg0 >= 0
-      ? 'Cash falls below zero in ' + M.labels[neg0] + '. The lowest balance is ' + P + fmtC(minC) + ' in ' + M.labels[mi] + '.'
-      : 'Cash stays positive throughout. The lowest balance is ' + P + fmtC(minC) + ' in ' + M.labels[mi] + '.';
-    msg += ebPos >= 0 ? (ebPos === 0 ? ' EBITDA is positive from the first month.' : ' EBITDA first turns positive in ' + M.labels[ebPos] + '.') : ' EBITDA stays negative through ' + last + '.';
+      ? 'Cash falls below zero in ' + LB[neg0] + '. The lowest balance is ' + P + fmtC(minC) + ' in ' + LB[mi] + '.'
+      : 'Cash stays positive throughout. The lowest balance is ' + P + fmtC(minC) + ' in ' + LB[mi] + '.';
+    msg += ebPos >= 0 ? (ebPos === 0 ? ' EBITDA is positive from the first month.' : ' EBITDA first turns positive in ' + LB[ebPos] + '.') : ' EBITDA stays negative through ' + last + '.';
     var st = $('status'); st.textContent = msg; st.className = 'status ' + (neg0 >= 0 ? 'warn' : 'ok');
     var pc = function (a, b) { return b ? (a / b * 100).toFixed(1) + '%' : '–'; };
     var tiles = [
-      ['Revenue', P + fmtC(rev), N + ' months to ' + last, rev < 0],
+      ['Revenue', P + fmtC(rev), N + ' months from ' + LB[0] + ' to ' + last, rev < 0],
       ['Gross margin', pc(gp, rev), 'Gross profit ' + P + fmtC(gp), false],
       ['EBITDA', P + fmtC(eb), pc(eb, rev) + ' margin', eb < 0],
       ['Net profit', P + fmtC(np), pc(np, rev) + ' margin', np < 0],
-      ['Closing cash', P + fmtC(M.closeCash[N - 1]), 'At ' + last, M.closeCash[N - 1] < 0],
-      ['Lowest cash', P + fmtC(minC), 'In ' + M.labels[mi], minC < 0]
+      ['Closing cash', P + fmtC(CC[N - 1]), 'At ' + last, CC[N - 1] < 0],
+      ['Lowest cash', P + fmtC(minC), 'In ' + LB[mi], minC < 0]
     ];
     $('kpis').innerHTML = tiles.map(function (t) {
       return '<div class="kpi"><div class="k">' + t[0] + '</div><div class="v' + (t[3] ? ' neg' : '') + '">' + esc(t[1]) + '</div><div class="s">' + esc(t[2]) + '</div></div>';
     }).join('');
-    drawChart($('ch-pl'), { title: 'Revenue, EBITDA and net profit by month', labels: M.labels,
-      bars: [{ name: 'Revenue', v: M.revT, color: 'var(--bar)' }],
-      lines: [{ name: 'EBITDA', v: M.ebitda, color: 'var(--accent)' }, { name: 'Net profit', v: M.np, color: 'var(--ink)', dash: '5 4' }] });
-    drawChart($('ch-cash'), { title: 'Closing cash balance by month', labels: M.labels, area: true,
-      lines: [{ name: 'Closing cash', v: M.closeCash, color: 'var(--accent)' }] });
+    drawChart($('ch-pl'), { title: 'Revenue, EBITDA and net profit by month', labels: LB,
+      bars: [{ name: 'Revenue', v: sl(M.revT), color: 'var(--bar)' }],
+      lines: [{ name: 'EBITDA', v: EB, color: 'var(--accent)' }, { name: 'Net profit', v: sl(M.np), color: 'var(--ink)', dash: '5 4' }] });
+    drawChart($('ch-cash'), { title: 'Closing cash balance by month', labels: LB, area: true,
+      lines: [{ name: 'Closing cash', v: CC, color: 'var(--accent)' }] });
     $('sum-u').textContent = unitText('u');
     renderTable($('sum-table'), [
       { label: 'Total revenue', s: M.revT },
@@ -903,16 +923,16 @@ function niceScale(min, max, count) {
       { label: 'Net profit', s: M.np, flag: 1, style: 'sub' },
       { label: 'Cash flow after tax', s: M.cfo, flag: 1 },
       { label: 'Closing cash', s: M.closeCash, type: 'end', style: 'total', flag: 1 }
-    ], 'annual', 'u', 'Year by year summary');
+    ], 'annual', 'u', 'Year by year summary', 0, false, true);
   }
 
   function renderStatements() {
     renderTable($('pl-table'), plRows(), state.period, state.units, 'Profit and loss', 9, true);
-    renderTable($('cf-table'), cfRows(), state.period, state.units, 'Cash flow forecast');
+    renderTable($('cf-table'), cfRows(), state.period, state.units, 'Cash flow forecast', 0, false, true);
     $('cap').textContent = (state.tab === 'cashflow' ? 'Cash flow forecast' : 'Profit and loss') + ', ' + unitText(state.units);
   }
   function renderHeader() {
-    $('sub').textContent = (clientName ? clientName + ' \u00b7 ' : '') + 'Monthly forecast, Oct-26 to ' + M.labels[M.N - 1] + (cur() ? ' · ' + cur() : '');
+    $('sub').textContent = (clientName ? clientName + ' \u00b7 ' : '') + 'Monthly forecast, ' + M.labels[M.a] + ' to ' + M.labels[M.N - 1] + (cur() ? ' · ' + cur() : '');
   }
   function refresh() { save(); M = compute(A); renderHeader(); renderSummary(); renderStatements(); }
 
@@ -1091,7 +1111,8 @@ function niceScale(min, max, count) {
       '<div class="card"><h2>General</h2>' +
         frow('currency', 'Currency label', '', txt('currency', A.currency, 'Currency label')) +
         frow('horizonEnd', 'Forecast runs to', 'Starts October 2026', '<select id="a-horizonEnd" data-path="horizonEnd" data-kind="int">' + hz + '</select>') +
-        frow('openCash', 'Opening cash', 'Balance at 1 Oct 2026', num('openCash', A.openCash, { min: 0 })) + '</div>' +
+        frow('openMonth', 'Opening cash month', 'Cash and summary reports start here. The model still runs from October 2026 so earlier events flow through', selMonth('openMonth', A.openMonth, 'Opening cash month')) +
+        frow('openCash', 'Opening cash', 'Balance at the start of the opening cash month', num('openCash', A.openCash, { min: 0 })) + '</div>' +
       '<div class="card wide"><h2>Projects</h2><p class="hint">Ten project slots, each with up to ten stages. Amounts exclude VAT. A stage is recognised as revenue, and its sub-contractor cost charged to cost of sales, in the invoice month. The client pays after the payment days, and sub-contractors are paid in that same month. Stages with no amounts are ignored.</p><div id="projects"></div></div>' +
       '<div class="card wide"><h2>Carried forward debtors and creditors</h2><p class="hint">Invoices raised before 1 October 2026 and not yet settled. Enter the amount including VAT and the month you expect the cash to move. These affect cash only, not the P&amp;L, and their VAT is already in the opening VAT payable. A month before the forecast start is treated as October 2026.</p>' + cfBlock('debtors', 'Debtors (money owed to you)', 'Customer') + cfBlock('creditors', 'Creditors (money you owe)', 'Supplier') + '</div>' +
       '<div class="card wide"><h2>Recurring revenue and cost of sales</h2><p class="hint">Optional. Set the first-month revenue to zero if all revenue comes from projects.</p><div class="tw" style="border:0"><table class="itab"><thead><tr><th>Stream</th><th>First-month revenue</th><th>Growth per month (%)</th><th>Cost of sales (% of revenue)</th></tr></thead><tbody>' + sRows + '</tbody></table></div></div>' +
@@ -1185,7 +1206,7 @@ function niceScale(min, max, count) {
   var ITEMS = ['streams', 'opex', 'employees', 'prepay', 'debtors', 'creditors', 'cats'];
   var KEY = { costs: 'opex' };
   var SECTIONS = ['general', 'streams', 'costs', 'employees', 'prepay', 'debtors', 'creditors', 'cats', 'actuals', 'p0', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9'];
-  var SCALARS = ['currency', 'horizonEnd', 'openCash', 'vat', 'openVAT', 'capex', 'lifeYears', 'existingDep', 'debtOpen', 'debtRepay', 'debtRate', 'equity', 'equityIdx', 'taxRate', 'taxLag', 'dso', 'dpo'];
+  var SCALARS = ['currency', 'horizonEnd', 'openCash', 'openMonth', 'vat', 'openVAT', 'capex', 'lifeYears', 'existingDep', 'debtOpen', 'debtRepay', 'debtRate', 'equity', 'equityIdx', 'taxRate', 'taxLag', 'dso', 'dpo'];
   var CFG = window.APP_CONFIG || {};
   var KEEP = 'plcf-link';
   function keptGet() { try { return localStorage.getItem(KEEP) || ''; } catch (e) { return ''; } }
@@ -1366,7 +1387,7 @@ function niceScale(min, max, count) {
   syncCatAll();
   $('copy').addEventListener('click', function () {
     var rows = state.tab === 'cashflow' ? cfRows() : plRows();
-    copyText(tsv(rows, state.period, state.units, state.tab === 'cashflow' ? 0 : 9, state.tab !== 'cashflow')).then(function (ok) {
+    copyText(tsv(rows, state.period, state.units, state.tab === 'cashflow' ? 0 : 9, state.tab !== 'cashflow', state.tab === 'cashflow')).then(function (ok) {
       $('cs').textContent = ok ? 'Copied. Paste into a spreadsheet.' : 'Copy is not available here.';
       clearTimeout(csTimer); csTimer = setTimeout(function () { $('cs').textContent = ''; }, 2600);
     });
