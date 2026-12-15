@@ -409,7 +409,7 @@ var DEFAULTS = {
 };
 function blankLines(n) { var a = []; for (var i = 0; i < n; i++) a.push({ name: '', v: [0, 0, 0, 0, 0, 0, 0, 0, 0] }); return a; }
 function defaultCF(rows) { var a = []; for (var i = 0; i < 30; i++) { var r = rows[i]; a.push({ name: r ? r[0] : '', amount: r ? r[1] : 0, month: r ? r[2] : 0 }); } return a; }
-function defaultPrepay() { var a = []; for (var i = 0; i < 10; i++) a.push({ name: '', line: -1, amount: 0, start: 0, cash: 0, freq: 12, covers: 12 }); return a; }
+function defaultPrepay() { var a = []; for (var i = 0; i < 15; i++) a.push({ name: '', line: -1, amount: 0, start: 0, cash: 0, freq: 12, covers: 12 }); return a; }
 function clone(o) { return JSON.parse(JSON.stringify(o)); }
 function monthsFor(endYear) { return (endYear - 2026) * 12 + 3; }
 function ML(i) { var m = ((9 + i) % 12 + 12) % 12, y = 2026 + Math.floor((9 + i) / 12); return MN[m] + '-' + String(y).slice(2); }
@@ -1123,7 +1123,7 @@ function niceScale(min, max, count) {
         '<details class="proj"><summary><span class="pn">Category names</span><span class="ps">Up to 12 categories. Rename them here</span></summary><div class="pbody">' + cRows + '</div></details>' +
         '<div class="tw" style="border:0"><table class="itab"><thead><tr><th>Category</th><th>Cost line</th><th>Oct-26 amount</th><th>Growth per month (%)</th></tr></thead><tbody>' + oRows + '</tbody></table></div>' +
         '<h3>Operating costs by month</h3><p class="hint">Highlighted cells are your own figures. Clear a cell, or use Reset, to go back to the formula.</p><div id="oxgrid"></div></div>' +
-      '<div class="card wide"><h2>Prepayments</h2><p class="hint">Up to 10 costs paid in advance, such as insurance or annual licences. Choose the P&amp;L line the prepayment belongs to: from its first cost month the prepayment replaces the monthly forecast for that line, and earlier months and the actuals stay as they are. Or leave it as a separate line under Prepaid costs. Enter the amount of each payment excluding VAT. It is paid in cash in the first cash payment month and then at the chosen frequency, and is charged to the P&amp;L evenly over the months covered, starting from the month the cost starts. Cash and VAT move when you pay. </p>' +
+      '<div class="card wide"><h2>Prepayments</h2><p class="hint">Up to 15 costs paid in advance, such as insurance or annual licences. Choose the P&amp;L line the prepayment belongs to: from its first cost month the prepayment replaces the monthly forecast for that line, and earlier months and the actuals stay as they are. Or leave it as a separate line under Prepaid costs. Enter the amount of each payment excluding VAT. It is paid in cash in the first cash payment month and then at the chosen frequency, and is charged to the P&amp;L evenly over the months covered, starting from the month the cost starts. Cash and VAT move when you pay. </p>' +
         '<div class="tw" style="border:0"><table class="itab"><thead><tr><th>P&amp;L line</th><th>Name if not linked</th><th>Amount per payment</th><th>Cost starts</th><th>First cash payment</th><th>Frequency</th><th>Months covered</th></tr></thead><tbody>' + pRows + '</tbody></table></div></div>' +
       actualsCard() +
       '<div class="card"><h2>Working capital</h2><p class="hint">Applies to recurring revenue and operating costs. Projects use the payment days on each stage. Balances carried forward from before October 2026 are entered under Carried forward debtors and creditors.</p>' +
